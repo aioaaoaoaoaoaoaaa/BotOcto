@@ -302,7 +302,7 @@ class OctolinkShortener:
     
     async def shorten_url(self, long_url, alias=None, campaign_type=0, max_retries=3):
         """
-        Shorten URL using Octolink API with fingerprint registration
+        Shorten URL using Octolink API with basic headers
         
         Args:
             long_url: URL to shorten
@@ -313,16 +313,6 @@ class OctolinkShortener:
         Returns:
             Short link or None if error
         """
-        # Fetch jsconfig if rd is not set
-        if not self.fingerprint.rd:
-            await self.fetch_jsconfig()
-        
-        # Register fingerprint before API call
-        await self.register_fingerprint()
-        
-        # Add delay after fingerprint registration
-        await asyncio.sleep(random.uniform(2, 4))
-        
         params = {
             "api": self.api_token,
             "url": long_url,
@@ -332,28 +322,14 @@ class OctolinkShortener:
         if alias:
             params["alias"] = alias
         
-        # Use fingerprint headers
+        # Use basic headers only
         headers = {
-            "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36",
-            "Accept": "application/json, text/javascript, */*; q=0.01",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.5",
-            "Accept-Encoding": "gzip, deflate",  # Remove br to avoid brotli
-            "Referer": "https://www.google.com/",
-            "Origin": "https://octolink.vip",
-            "Connection": "keep-alive",
-            "X-Requested-With": "XMLHttpRequest",
-            "Sec-Fetch-Dest": "empty",
-            "Sec-Fetch-Mode": "cors",
-            "Sec-Fetch-Site": "cross-site"
+            "Accept-Encoding": "gzip, deflate",
+            "Connection": "keep-alive"
         }
-        
-        # Add fingerprint headers if rd is available
-        if self.fingerprint.rd:
-            fp_headers = self.fingerprint.generate_fingerprint_headers()
-            headers.update(fp_headers)
-        else:
-            # Fallback to basic cookie
-            headers["Cookie"] = "from_google=true"
         
         for attempt in range(max_retries):
             # Add random delay between retries (longer to avoid rate limiting)
