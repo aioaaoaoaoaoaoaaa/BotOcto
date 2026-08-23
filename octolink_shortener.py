@@ -5,6 +5,8 @@ import string
 import time
 import os
 import sys
+import hashlib
+import hmac
 from datetime import datetime
 from urllib.parse import urlparse
 from playwright.async_api import async_playwright
@@ -42,6 +44,89 @@ STEP_CAMPAIGNS = {
     "step3": 4,  # Google Search 2 Step
     "step4": 5   # Google Search 4 Step
 }
+
+
+# Fingerprint utilities
+def md5_hex(text):
+    """Generate MD5 hash of text"""
+    return hashlib.md5(text.encode()).hexdigest()
+
+
+def generate_nonce(length=32):
+    """Generate random nonce string"""
+    chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+    return ''.join(random.choice(chars) for _ in range(length))
+
+
+def generate_hmac_signature(key, message):
+    """Generate HMAC-SHA256 signature"""
+    return hmac.new(
+        key.encode(),
+        message.encode(),
+        hashlib.sha256
+    ).hexdigest()
+
+
+class FingerprintManager:
+    """Manages fingerprint spoofing for Octolink API"""
+    
+    def __init__(self):
+        self.cookie_jar = {'from_google': 'true'}
+        self.rd = ''
+        self.task_origin = 'https://octolink.vip'
+    
+    def update_cookies(self, response_headers):
+        """Update cookie jar from response headers"""
+        if not response_headers:
+            return
+        
+        if isinstance(response_headers, str):
+            for line in response_headers.split('\n'):
+                if line.lower().startswith('set-cookie:'):
+                    match = line.split(':', 1)[1].strip()
+                    if '=' in match:
+                        name, value = match.split('=', 1)
+                        self.cookie_jar[name.strip()] = value.split(';')[0].strip()
+    
+    def get_cookie_string(self):
+        """Get cookie string for requests"""
+        parts = [f"{k}={v}" for k, v in self.cookie_jar.items()]
+        return '; '.join(parts) + ('; ' if parts else '')
+    
+    def generate_fingerprint_headers(self, rd=None):
+        """Generate advanced fingerprint headers"""
+        if rd:
+            self.rd = rd
+        
+        timestamp = int(time.time())
+        nonce = generate_nonce(32)
+        fp_hash = md5_hex(self.rd) if self.rd else ''
+        
+        # Generate HMAC signature
+        message = f"{self.rd}|{timestamp}|{nonce}"
+        signature = generate_hmac_signature(self.rd, message) if self.rd else ''
+        
+        headers = {
+            'x-hy3n-ce': '3',
+            'x-hy3n-fp': fp_hash,
+            'x-hy3n-nonce': nonce,
+            'x-hy3n-sig': signature,
+            'x-hy3n-time': str(int(time.time() * 1000) % 100000),
+            'x-hy3n-token': self.rd,
+            'x-hy3n-ts': str(timestamp),
+            'Content-Type': 'application/octet-stream',
+            'accept': '*/*',
+            'accept-language': 'vi,fr-FR;q=0.9,fr;q=0.8,en-US;q=0.7,en;q=0.6',
+            'origin': self.task_origin,
+            'referer': self.task_origin + '/',
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+        
+        cookie_str = self.get_cookie_string()
+        if cookie_str:
+            headers['cookie'] = cookie_str
+        
+        return headers
 
 
 class TelegramSender:
@@ -123,6 +208,74 @@ class OctolinkShortener:
     def __init__(self, api_token):
         self.api_token = api_token
         self.base_url = OCTOLINK_API_URL
+        self.fingerprint = FingerprintManager()
+    
+    async def fetch_jsconfig(self):
+        """Fetch jsconfig.js to get rd value"""
+        headers = {
+            'accept': '*/*',
+            'referer': 'https://octolink.vip/',
+            'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36',
+            'sec-fetch-dest': 'script',
+            'sec-fetch-mode': 'no-cors',
+            'sec-fetch-site': 'cross-site'
+        }
+        
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get('https://octolink.vip/statics/jsconfig.js', headers=headers, timeout=30) as response:
+                    text = await response.text()
+                    self.fingerprint.update_cookies(str(response.headers))
+                    
+                    # Extract rd value
+                    import re
+                    match = re.search(r'var\s+rd\s*=\s*"([^"]+)"', text)
+                    if match:
+                        self.fingerprint.rd = match.group(1)
+                        print(f"Fetched rd: {self.fingerprint.rd[:16]}...")
+                        return True
+        except Exception as e:
+            print(f"Failed to fetch jsconfig: {e}")
+        
+        return False
+    
+    async def device_bypass(self, alias):
+        """Bypass device check for given alias"""
+        if not alias:
+            return False
+        
+        print(f"Attempting device bypass for: {alias}")
+        
+        headers = {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'origin': 'https://octolink.vip',
+            'referer': f'https://octolink.vip/{alias}',
+            'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36',
+            'accept': 'application/json, text/javascript, */*; q=0.01',
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+        
+        cookie_str = self.fingerprint.get_cookie_string()
+        if cookie_str:
+            headers['cookie'] = cookie_str
+        
+        data = f'alias={alias}&dv='
+        
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post('https://octolink.vip/check/device', headers=headers, data=data, timeout=30) as response:
+                    self.fingerprint.update_cookies(str(response.headers))
+                    result = await response.json()
+                    
+                    if result.get('ok') or result.get('status') == 'success':
+                        print("Device bypass successful")
+                        return True
+                    else:
+                        print(f"Device bypass failed: {result.get('message', 'Unknown error')}")
+                        return False
+        except Exception as e:
+            print(f"Device bypass error: {e}")
+            return False
     
     async def shorten_url(self, long_url, alias=None, campaign_type=0, max_retries=3):
         """
@@ -137,6 +290,10 @@ class OctolinkShortener:
         Returns:
             Short link or None if error
         """
+        # Fetch jsconfig if rd is not set
+        if not self.fingerprint.rd:
+            await self.fetch_jsconfig()
+        
         params = {
             "api": self.api_token,
             "url": long_url,
@@ -146,6 +303,7 @@ class OctolinkShortener:
         if alias:
             params["alias"] = alias
         
+        # Use fingerprint headers
         headers = {
             "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36",
             "Accept": "application/json, text/javascript, */*; q=0.01",
@@ -157,15 +315,30 @@ class OctolinkShortener:
             "X-Requested-With": "XMLHttpRequest",
             "Sec-Fetch-Dest": "empty",
             "Sec-Fetch-Mode": "cors",
-            "Sec-Fetch-Site": "cross-site",
-            "Cookie": "from_google=true"
+            "Sec-Fetch-Site": "cross-site"
         }
         
+        # Add fingerprint headers if rd is available
+        if self.fingerprint.rd:
+            fp_headers = self.fingerprint.generate_fingerprint_headers()
+            headers.update(fp_headers)
+        else:
+            # Fallback to basic cookie
+            headers["Cookie"] = "from_google=true"
+        
         for attempt in range(max_retries):
+            # Add random delay between retries
+            if attempt > 0:
+                delay = random.uniform(1, 3)
+                await asyncio.sleep(delay)
+            
             try:
                 async with aiohttp.ClientSession() as session:
                     async with session.get(self.base_url, params=params, headers=headers, timeout=10) as response:
                         text = await response.text()
+                        
+                        # Update cookies from response
+                        self.fingerprint.update_cookies(str(response.headers))
                         
                         # Check if response is HTML (error page)
                         if text.strip().startswith('<!DOCTYPE html>') or text.strip().startswith('<html'):
