@@ -277,9 +277,32 @@ class OctolinkShortener:
             print(f"Device bypass error: {e}")
             return False
     
+    async def register_fingerprint(self):
+        """Register fingerprint with /fp/raw endpoint"""
+        if not self.fingerprint.rd:
+            await self.fetch_jsconfig()
+        
+        if not self.fingerprint.rd:
+            print("Cannot register fingerprint: no rd value")
+            return False
+        
+        print("Registering fingerprint with /fp/raw...")
+        
+        headers = self.fingerprint.generate_fingerprint_headers()
+        
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post('https://octolink.vip/fp/raw', headers=headers, data=b'', timeout=30) as response:
+                    self.fingerprint.update_cookies(str(response.headers))
+                    print(f"Fingerprint registration status: {response.status}")
+                    return response.status == 200
+        except Exception as e:
+            print(f"Fingerprint registration error: {e}")
+            return False
+    
     async def shorten_url(self, long_url, alias=None, campaign_type=0, max_retries=3):
         """
-        Shorten URL using Octolink API
+        Shorten URL using Octolink API with fingerprint registration
         
         Args:
             long_url: URL to shorten
@@ -293,6 +316,12 @@ class OctolinkShortener:
         # Fetch jsconfig if rd is not set
         if not self.fingerprint.rd:
             await self.fetch_jsconfig()
+        
+        # Register fingerprint before API call
+        await self.register_fingerprint()
+        
+        # Add delay after fingerprint registration
+        await asyncio.sleep(random.uniform(2, 4))
         
         params = {
             "api": self.api_token,
@@ -308,7 +337,7 @@ class OctolinkShortener:
             "User-Agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36",
             "Accept": "application/json, text/javascript, */*; q=0.01",
             "Accept-Language": "en-US,en;q=0.5",
-            "Accept-Encoding": "gzip, deflate, br",
+            "Accept-Encoding": "gzip, deflate",  # Remove br to avoid brotli
             "Referer": "https://www.google.com/",
             "Origin": "https://octolink.vip",
             "Connection": "keep-alive",
@@ -327,9 +356,9 @@ class OctolinkShortener:
             headers["Cookie"] = "from_google=true"
         
         for attempt in range(max_retries):
-            # Add random delay between retries
+            # Add random delay between retries (longer to avoid rate limiting)
             if attempt > 0:
-                delay = random.uniform(1, 3)
+                delay = random.uniform(3, 6)
                 await asyncio.sleep(delay)
             
             try:
