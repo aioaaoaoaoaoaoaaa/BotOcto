@@ -853,7 +853,7 @@ class TaskScanner:
         if self.task_ids:
             # Build message with task IDs and keywords/domains
             message_lines = [
-                f"{google_4step} 4 step - {social} social",
+                f"4 step: {google_4step} - social: {social}",
                 f"Có {len(self.task_ids)} mã"
             ]
             for task_id in self.task_ids:
