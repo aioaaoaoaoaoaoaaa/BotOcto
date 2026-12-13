@@ -75,6 +75,14 @@ CAMPAIGN_LINKS = {
     'social': 5,
 }
 
+# Dashboard campaign type -> step key
+CAMPAIGN_TYPE_TO_STEP = {
+    'Google 4 Step': 'step4',
+    'Google 3 Step': 'step2',
+    'Google 2 Step': 'step3',
+    'Social': 'social',
+}
+
 
 class TelegramSender:
     def __init__(self, bot_token, chat_id):
@@ -548,6 +556,7 @@ class TaskScanner:
         self.task_ids = set()
         self.step_task_ids = {}  # step -> set of task_ids
         self.keyword_results = {}  # task_id -> (domain, keyword)
+        self.last_campaigns = None  # last dashboard scrape result
         self.browser = None
         self.playwright = None
         self.semaphore = asyncio.Semaphore(5)  # Limit concurrent browser operations
@@ -771,9 +780,31 @@ class TaskScanner:
         self.scanning = True
         
         try:
+            # Scrape dashboard first: skip campaigns with 0 mã còn lại
+            campaigns = await self.view_scraper.scrape_views()
+            self.last_campaigns = campaigns
+
+            remaining_by_step = {}
+            if campaigns:
+                for item in campaigns:
+                    key = CAMPAIGN_TYPE_TO_STEP.get(item.get('type'))
+                    if not key:
+                        continue
+                    try:
+                        remaining_by_step[key] = int(
+                            str(item.get('remaining', '0')).replace(',', '').replace('.', '')
+                        )
+                    except (ValueError, TypeError):
+                        remaining_by_step[key] = None
+
             # Scan each enabled campaign in batches: generate its links, scan them, then next
             for step in CAMPAIGN_ORDER:
                 if not getattr(self, f"{step}_enabled", False):
+                    continue
+
+                remaining = remaining_by_step.get(step)
+                if remaining == 0:
+                    print(f"[{step}] 0 mã còn lại trên dashboard, bỏ qua quét")
                     continue
 
                 n_links = CAMPAIGN_LINKS.get(step, GENERATED_LINKS)
@@ -847,20 +878,17 @@ class TaskScanner:
         """Send report to Telegram with view counts"""
         current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-        # Scrape views from dashboard
-        campaigns = await self.view_scraper.scrape_views()
+        # Reuse dashboard scrape from scan_cycle; scrape again only if unavailable
+        campaigns = self.last_campaigns
+        if campaigns is None:
+            campaigns = await self.view_scraper.scrape_views()
+            self.last_campaigns = campaigns
 
         # Map scraped campaign types to step keys
-        type_to_step = {
-            'Google 4 Step': 'step4',
-            'Google 3 Step': 'step2',
-            'Google 2 Step': 'step3',
-            'Social': 'social',
-        }
         view_counts = {}
         if campaigns:
             for item in campaigns:
-                key = type_to_step.get(item.get('type'))
+                key = CAMPAIGN_TYPE_TO_STEP.get(item.get('type'))
                 if key:
                     view_counts[key] = item.get('remaining', '0')
 
