@@ -197,45 +197,25 @@ class Link999Shortener:
         return ''.join(random.choices(string.ascii_letters + string.digits, k=length))
 
 
-class OCREngine:
-    """OCR Engine to extract domain and keyword from task images"""
+class KeywordScanner:
+    """Scanner to extract keywords from task pages"""
 
-    def __init__(self):
-        self.engine = None
-        self._lazy_load_engine()
-
-    def _lazy_load_engine(self):
-        """Lazy load OCR engine"""
-        if self.engine is None:
-            try:
-                from rapidocr_onnxruntime import RapidOCR
-                self.engine = RapidOCR(use_angle_cls=False)
-                print("OCR Engine loaded successfully")
-            except ImportError:
-                print("RapidOCR not installed. Install with: pip install rapidocr_onnxruntime")
-                self.engine = None
-
-    async def scan_task_ocr(self, task_id: str, verbose: bool = True) -> tuple:
+    async def scan_task_keyword(self, task_id: str, verbose: bool = True) -> str:
         """
-        Scan task directly from linkhuongdan.online to extract domain and keyword
+        Scan task directly from linkhuongdan.online to extract keyword only
 
         Args:
             task_id: Task ID to scan
             verbose: Print detailed logs
 
         Returns:
-            (domain, keyword) tuple or (None, '') if failed
+            Keyword string or '' if failed
         """
         clean_id = str(task_id).strip('/')
         if not clean_id or clean_id in ('-', '819', 'None'):
-            return (None, '')
+            return ''
 
         url = f"https://linkhuongdan.online/{clean_id}/?qq=complete"
-        if verbose:
-            print(f"[OCR] Scanning task #{clean_id} from linkhuongdan.online...")
-
-        ocr_domain = None
-        ocr_kw = ''
 
         try:
             import requests
@@ -251,82 +231,16 @@ class OCREngine:
                 # Extract keyword from data-ctc-copy
                 copy_span = soup.find('span', attrs={'data-ctc-copy': True})
                 if copy_span:
-                    ocr_kw = copy_span.get('data-ctc-copy', '').strip()
-                if not ocr_kw:
+                    return copy_span.get('data-ctc-copy', '').strip()
+                if not copy_span:
                     ctc_inline = soup.find('span', id=re.compile(r'^ctc-inline-'))
                     if ctc_inline:
-                        ocr_kw = ctc_inline.text.strip()
-
-                # Find target image
-                target_img_url = None
-                for img in soup.find_all('img'):
-                    src = img.get('src') or img.get('data-src') or ''
-                    if 'photo_' in src or (('wp-content/uploads' in src) and not any(x in src for x in ['step1', 'step2', 'step3', '4step', 'trang-google', 'google'])):
-                        target_img_url = src
-                        break
-
-                if target_img_url:
-                    img_resp = requests.get(target_img_url, headers=headers, timeout=8)
-                    if img_resp.status_code == 200:
-                        import numpy as np
-                        img_arr = np.frombuffer(img_resp.content, np.uint8)
-                        try:
-                            import cv2
-                            cv_img = cv2.imdecode(img_arr, cv2.IMREAD_COLOR)
-                            if cv_img is not None:
-                                # OCR the image
-                                if self.engine:
-                                    res_ocr, _ = self.engine(cv_img)
-                                    if res_ocr:
-                                        lines = [item[1] for item in res_ocr]
-                                        ocr_domain = self._extract_domain_from_text(lines)
-                                        if verbose and ocr_domain:
-                                            print(f"[OCR] Extracted domain: {ocr_domain}")
-                        except ImportError:
-                            if verbose:
-                                print("[OCR] OpenCV not installed. Install with: pip install opencv-python numpy")
+                        return ctc_inline.text.strip()
         except Exception as e:
             if verbose:
-                print(f"[OCR] Error: {e}")
+                print(f"[Scanner] Error: {e}")
 
-        if ocr_domain:
-            return (ocr_domain.strip().lower(), ocr_kw)
-        return (None, '')
-
-    def _extract_domain_from_text(self, lines):
-        """Extract domain from OCR text lines"""
-        ignore_domains = {'google.com', 'google.com.vn', 'linkhuongdan.online', 'webflow.com', 'gravatar.com'}
-        candidates = []
-
-        full_text = " ".join(lines).lower()
-
-        # Match http/https links
-        for m in re.finditer(r'https?://(?:www\.)?([a-z0-9.-]+\.[a-z]{2,})', full_text):
-            dom = m.group(1).rstrip('.')
-            if dom not in ignore_domains:
-                candidates.append(dom)
-
-        # Match m. domain patterns
-        clean_unified = re.sub(r'\bm\s*\.\s*', 'm.', full_text)
-        for m in re.finditer(r'\b(m\.[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:io|com|net|org|me|xyz|vn|com\.vn|vip|top|club|site|app|cc|bet|live|online|vin))\b', clean_unified):
-            dom = m.group(1).rstrip('.')
-            if dom not in ignore_domains:
-                candidates.append(dom)
-
-        for line in lines:
-            clean = line.strip().lower()
-            clean = re.sub(r'\bm\s*\.\s*', 'm.', clean)
-            for w in clean.split():
-                w = w.strip('.,()[]{}:;*')
-                if re.match(r'^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:io|com|net|org|me|xyz|vn|com\.vn|vip|top|club|site|app|cc|bet|live|online|vin)$', w):
-                    if w not in ignore_domains:
-                        candidates.append(w)
-
-        # Prioritize m. domains
-        m_candidates = [c for c in candidates if c.startswith('m.')]
-        if m_candidates:
-            return m_candidates[0]
-        return candidates[0] if candidates else ""
+        return ''
 
 
 class TaskScanner:
@@ -334,11 +248,11 @@ class TaskScanner:
         self.shortener = shortener
         self.telegram_sender = telegram_sender
         self.task_ids = set()
-        self.ocr_results = {}  # task_id -> (domain, keyword)
+        self.keyword_results = {}  # task_id -> keyword
         self.browser = None
         self.playwright = None
         self.semaphore = asyncio.Semaphore(5)  # Limit concurrent browser operations
-        self.ocr_engine = OCREngine()
+        self.keyword_scanner = KeywordScanner()
 
         # Step states
         self.step2_enabled = False
@@ -604,52 +518,50 @@ class TaskScanner:
             for task_id in self.task_ids:
                 print(f"  - {task_id}")
 
-            # Run OCR for all task IDs and wait for completion
-            await self._run_ocr_async()
+            # Scan keywords for all task IDs and wait for completion
+            await self._run_keyword_async()
 
             return self.task_ids
             
         finally:
             self.scanning = False
 
-    async def _run_ocr_async(self):
-        """Run OCR for all task IDs async and wait for completion"""
+    async def _run_keyword_async(self):
+        """Scan keywords for all task IDs async and wait for completion"""
         task_ids_copy = set(self.task_ids)
         results = []
 
         for task_id in task_ids_copy:
-            if task_id not in self.ocr_results:
+            if task_id not in self.keyword_results:
                 try:
-                    domain, keyword = await self.ocr_engine.scan_task_ocr(task_id, verbose=False)
-                    if domain:
-                        self.ocr_results[task_id] = (domain, keyword)
-                        results.append(f"{task_id}: {domain}:{keyword or 'None'}")
+                    keyword = await self.keyword_scanner.scan_task_keyword(task_id, verbose=False)
+                    if keyword:
+                        self.keyword_results[task_id] = keyword
+                        results.append(f"{task_id} - Từ khóa: {keyword}")
                 except Exception as e:
                     pass  # Silent error
 
         # Print results compactly
         if results:
-            print("[OCR] Results:")
+            print("[Scanner] Results:")
             for result in results:
                 print(f"  {result}")
-        print(f"[OCR] Completed. Found {len(results)} domains.")
+        print(f"[Scanner] Completed. Found {len(results)} keywords.")
 
     async def send_telegram_report(self):
         """Send report to Telegram"""
         current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         if self.task_ids:
-            # Build message with task IDs and OCR results
-            message_lines = [f"<u>{len(self.task_ids)} Mã</u>:"]
+            # Build message with task IDs and keywords
+            message_lines = [f"<u>{len(self.task_ids)} Mã</u>"]
             for task_id in self.task_ids:
-                if task_id in self.ocr_results:
-                    domain, keyword = self.ocr_results[task_id]
-                    line = f"• {task_id}: {domain}"
-                    if keyword:
-                        line += f" | {keyword}"
+                if task_id in self.keyword_results:
+                    keyword = self.keyword_results[task_id]
+                    line = f"• {task_id} - Từ khóa: {keyword or 'None'}"
                     message_lines.append(line)
                 else:
-                    message_lines.append(f"• {task_id}: (scanning...)")
+                    message_lines.append(f"• {task_id}")
 
             message = "\n".join(message_lines)
         else:

@@ -4,6 +4,3 @@ playwright==1.61.0
 aiohttp
 flask
 beautifulsoup4
-rapidocr_onnxruntime
-opencv-python
-numpy
