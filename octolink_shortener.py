@@ -865,8 +865,10 @@ class TaskScanner:
                     view_counts[key] = item.get('remaining', '0')
 
         # Build message split by campaign section (shows even when 0 mã)
+        # Dedup: a task ID already shown in an earlier section is skipped in later ones
         message_lines = []
         first_section = True
+        seen_task_ids = set()
         for key in CAMPAIGN_ORDER:
             if not getattr(self, f"{key}_enabled", False):
                 continue
@@ -874,7 +876,8 @@ class TaskScanner:
                 message_lines.append("")
             first_section = False
 
-            tasks = sorted(self.step_task_ids.get(key, set()))
+            tasks = sorted(self.step_task_ids.get(key, set()) - seen_task_ids)
+            seen_task_ids.update(tasks)
             message_lines.append(
                 f"<u><code>{CAMPAIGN_LABELS[key]}</code></u>: {view_counts.get(key, '?')} - {len(tasks)} mã"
             )
