@@ -533,6 +533,7 @@ class TaskScanner:
         self.shortener = shortener
         self.telegram_sender = telegram_sender
         self.task_ids = set()
+        self.step_task_ids = {}  # step -> set of task_ids
         self.keyword_results = {}  # task_id -> (domain, keyword)
         self.browser = None
         self.playwright = None
@@ -753,6 +754,7 @@ class TaskScanner:
             Set of all task IDs found
         """
         self.task_ids.clear()
+        self.step_task_ids.clear()
         self.scanning = True
         
         try:
@@ -783,7 +785,7 @@ class TaskScanner:
                 )
                 if short_url:
                     print(f"✓ Link {i+1}/{GENERATED_LINKS} ({step}): {short_url}")
-                    all_links.append(short_url)
+                    all_links.append((step, short_url))
                 else:
                     print(f"✗ Failed to create link {i+1}/{GENERATED_LINKS} ({step})")
             
@@ -793,15 +795,16 @@ class TaskScanner:
             
             # Scan all links concurrently (10 pages per link)
             scan_tasks = []
-            for link in all_links:
+            for step, link in all_links:
                 scan_tasks.append(self.scan_link_concurrent(link))
             
             results = await asyncio.gather(*scan_tasks, return_exceptions=True)
             
-            # Collect all task IDs
-            for result in results:
+            # Collect all task IDs per step
+            for (step, _), result in zip(all_links, results):
                 if isinstance(result, set):
                     self.task_ids.update(result)
+                    self.step_task_ids.setdefault(step, set()).update(result)
 
             print(f"Found {len(self.task_ids)} unique task IDs:")
             for task_id in self.task_ids:
@@ -845,35 +848,58 @@ class TaskScanner:
 
         # Scrape views from dashboard
         campaigns = await self.view_scraper.scrape_views()
-        google_4step = '?'
-        social = '?'
+
+        # Map scraped campaign types to step keys
+        type_to_step = {
+            'Google 4 Step': 'step4',
+            'Google 3 Step': 'step2',
+            'Google 2 Step': 'step3',
+            'Social': 'social',
+        }
+        view_counts = {}
         if campaigns:
             for item in campaigns:
-                if item.get('type') == 'Google 4 Step':
-                    google_4step = item.get('remaining', '0')
-                elif item.get('type') == 'Social':
-                    social = item.get('remaining', '0')
+                key = type_to_step.get(item.get('type'))
+                if key:
+                    view_counts[key] = item.get('remaining', '0')
+
+        SECTION_LABELS = {
+            'step4': '4 step',
+            'step3': '2 step',
+            'step2': '3 step',
+            'social': 'Social',
+        }
+        SECTION_ORDER = ['step4', 'social', 'step2', 'step3']
 
         if self.task_ids:
-            # Build message with task IDs and keywords/domains
-            message_lines = [
-                f"4 step: {google_4step} - social: {social}",
-                f"Có {len(self.task_ids)} mã"
-            ]
-            for task_id in self.task_ids:
-                if task_id in self.keyword_results:
-                    domain, keyword = self.keyword_results[task_id]
-                    if keyword:
-                        line = f"{task_id}: <code>{keyword}</code>"
-                    elif domain:
-                        line = f"{task_id}: <code>{domain}</code>"
+            # Build message split by campaign section
+            message_lines = []
+            first_section = True
+            for key in SECTION_ORDER:
+                if not getattr(self, f"{key}_enabled", False):
+                    continue
+                if not first_section:
+                    message_lines.append("")
+                first_section = False
+
+                tasks = sorted(self.step_task_ids.get(key, set()))
+                message_lines.append(
+                    f"{SECTION_LABELS[key]}: {view_counts.get(key, '?')} - {len(tasks)} mã"
+                )
+                for task_id in tasks:
+                    if task_id in self.keyword_results:
+                        domain, keyword = self.keyword_results[task_id]
+                        if keyword:
+                            line = f"{task_id}: <code>{keyword}</code>"
+                        elif domain:
+                            line = f"{task_id}: <code>{domain}</code>"
+                        else:
+                            line = f"{task_id}"
                     else:
                         line = f"{task_id}"
                     message_lines.append(line)
-                else:
-                    message_lines.append(f"{task_id}")
 
-            message = "\n".join(message_lines)
+            message = "\n".join(message_lines) if message_lines else "HẾT MÃ"
         else:
             message = "HẾT MÃ"
 
@@ -907,6 +933,7 @@ class TaskScanner:
                 
                 # Clear task IDs after sending
                 self.task_ids.clear()
+                self.step_task_ids.clear()
                 
                 # Wait for next scan
                 self.next_scan_time = time.time() + self.refresh_interval
@@ -941,6 +968,7 @@ class TaskScanner:
     async def restart(self):
         """Restart scanner"""
         self.task_ids.clear()
+        self.step_task_ids.clear()
         self.paused = False
         print("Scanner restarted")
 
