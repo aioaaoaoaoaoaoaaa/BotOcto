@@ -32,6 +32,28 @@ LINK999_USERNAME = 'donam962004@gmail.com'
 LINK999_PASSWORD = 'nam523181'
 LINK999_LOGIN_URL = 'https://link999.app/auth/signin'
 
+USER_AGENTS = [
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+]
+
+ANTI_BOT_INIT_SCRIPT = """
+    Object.defineProperty(navigator, 'webdriver', {
+        get: () => undefined
+    });
+    Object.defineProperty(navigator, 'plugins', {
+        get: () => [1, 2, 3, 4, 5]
+    });
+    Object.defineProperty(navigator, 'languages', {
+        get: () => ['vi-VN', 'vi', 'en-US', 'en']
+    });
+    window.chrome = {
+        runtime: {}
+    };
+"""
+
 # Step Campaign Types
 STEP_CAMPAIGNS = {
     "step2": 3,  # Google Search 3 Step
@@ -349,7 +371,7 @@ class ViewScraper:
             return False
 
     async def scrape_views(self):
-        """Scrape campaign views from dashboard"""
+        """Scrape campaign views from dashboard. Returns list of dicts or None on failure."""
         if not self.username or not self.password:
             return None
 
@@ -357,63 +379,79 @@ class ViewScraper:
             async with async_playwright() as p:
                 browser = await p.chromium.launch(headless=True, args=[
                     '--disable-blink-features=AutomationControlled',
+                    '--disable-dev-shm-usage',
                     '--no-sandbox',
                     '--disable-setuid-sandbox',
+                    '--disable-web-security',
+                    '--disable-features=VizDisplayCompositor',
                 ])
                 context = await browser.new_context(
+                    user_agent=random.choice(USER_AGENTS),
                     viewport={'width': 1920, 'height': 1080},
                     locale='vi-VN',
-                    timezone_id='Asia/Ho_Chi_Minh'
+                    timezone_id='Asia/Ho_Chi_Minh',
+                    permissions=['geolocation'],
+                    geolocation={'latitude': 21.0285, 'longitude': 105.8542},
                 )
                 page = await context.new_page()
 
                 # Anti-bot init script
-                await page.add_init_script("""
-                    Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
-                    Object.defineProperty(navigator, 'plugins', {get: () => [1,2,3,4,5]});
-                    Object.defineProperty(navigator, 'languages', {get: () => ['vi-VN','vi','en-US','en']});
-                    window.chrome = {runtime: {}};
-                """)
+                await page.add_init_script(ANTI_BOT_INIT_SCRIPT)
 
                 # Go to login page
                 await page.goto(self.login_url, wait_until='domcontentloaded', timeout=60000)
                 await asyncio.sleep(random.uniform(3, 7))
 
-                # Check if login needed
-                body_text = await page.inner_text('body')
-                needs_login = any(kw in body_text.lower() for kw in self.LOGIN_KEYWORDS)
-
-                if needs_login:
+                # Check if login form is present (more reliable than body keywords)
+                email_field = await self._find_first(page, self.EMAIL_SELECTORS)
+                if email_field:
+                    print("[ViewScraper] Login form detected, logging in...")
                     if await self.auto_login(page):
                         await asyncio.sleep(random.uniform(4, 8))
+                        print(f"[ViewScraper] After login URL: {page.url}")
                     else:
+                        print("[ViewScraper] Login failed")
                         await browser.close()
                         return None
 
                 # Go to dashboard
-                await page.goto(self.dashboard_url, wait_until='domcontentloaded', timeout=90000)
+                try:
+                    await page.goto(self.dashboard_url, wait_until='domcontentloaded', timeout=90000)
+                except Exception as goto_err:
+                    print(f"[ViewScraper] Dashboard goto timeout, retrying: {goto_err}")
+                    await asyncio.sleep(3)
+                    await page.goto(self.dashboard_url, wait_until='domcontentloaded', timeout=90000)
                 await asyncio.sleep(random.uniform(2, 5))
 
+                # Wait for campaign cards to render (dashboard is a SPA)
+                try:
+                    await page.wait_for_selector('strong.text-success', timeout=30000)
+                except Exception:
+                    print("[ViewScraper] Timeout waiting for campaign cards")
+                await asyncio.sleep(random.uniform(1, 3))
+
+                print(f"[ViewScraper] Dashboard URL: {page.url}")
+
                 # Scrape campaign info
-                views = await self._read_campaign_info(page)
+                results = await self._read_campaign_info(page)
 
                 await browser.close()
-                return views
+                return results
         except Exception as e:
             print(f"View scrape error: {e}")
             return None
 
     async def _read_campaign_info(self, page):
-        """Read campaign view counts from dashboard"""
-        views = {'google_4step': 0, 'social': 0}
+        """Read campaign view counts from dashboard - ported from kiemgao.py"""
+        results = []
         try:
             success_elements = await page.query_selector_all('strong.text-success')
-            for success_elem in success_elements:
-                try:
-                    remaining_codes = await success_elem.inner_text()
-                    remaining_codes = remaining_codes.strip()
+            print(f"[ViewScraper] Found {len(success_elements)} strong.text-success elements")
 
-                    # Get campaign type from parent card
+            for idx, success_elem in enumerate(success_elements):
+                try:
+                    remaining_codes = (await success_elem.inner_text()).strip()
+
                     campaign_info = await success_elem.evaluate('''
                         (element) => {
                             let card = element.parentElement;
@@ -432,23 +470,61 @@ class ViewScraper:
 
                             if (/google\\s*4\\s*step/i.test(normalized)) {
                                 campType = 'Google 4 Step';
+                            } else if (/google\\s*3\\s*step/i.test(normalized)) {
+                                campType = 'Google 3 Step';
+                            } else if (/google\\s*2\\s*step/i.test(normalized)) {
+                                campType = 'Google 2 Step';
+                            } else if (/google\\s*\\(?1\\s*step\\)?/i.test(normalized)) {
+                                campType = 'Google 1 Step';
                             } else if (/soci(?:al|cal)/i.test(normalized)) {
                                 campType = 'Social';
                             }
 
-                            return campType;
+                            const small = badge?.parentElement?.querySelector('small') || card.querySelector('small');
+                            const smallText = small ? (small.innerText || small.textContent || '') : '';
+                            const m = smallText.match(/(\\d[\\d,.]*)\\s*camp/i);
+
+                            return campType ? {type: campType, camps: m ? m[1] : null} : null;
                         }
                     ''')
 
-                    if campaign_info == 'Google 4 Step':
-                        views['google_4step'] = int(remaining_codes.replace(',', '').replace('.', ''))
-                    elif campaign_info == 'Social':
-                        views['social'] = int(remaining_codes.replace(',', '').replace('.', ''))
+                    if campaign_info:
+                        camp_type = campaign_info.get('type') or "Unknown"
+                        camps = campaign_info.get('camps') or "0"
+                        print(f"[ViewScraper] {camp_type}: {camps} camp | {remaining_codes} mã")
+                        results.append({
+                            'type': camp_type,
+                            'camps': camps,
+                            'remaining': remaining_codes
+                        })
+                    else:
+                        print(f"[ViewScraper] Skipping element #{idx + 1} (unsupported campaign)")
                 except Exception as e:
+                    print(f"[ViewScraper] Error reading element #{idx + 1}: {e}")
                     continue
+
+            if not results:
+                # Diagnostics: dump page state so we can see what went wrong
+                try:
+                    badges = await page.query_selector_all('.badge')
+                    badge_texts = []
+                    for b in badges[:10]:
+                        badge_texts.append((await b.inner_text()).strip())
+                    print(f"[ViewScraper] No campaigns parsed. URL={page.url}, badges={badge_texts}")
+                except Exception:
+                    pass
         except Exception as e:
-            print(f"Error reading campaign info: {e}")
-        return views
+            print(f"[ViewScraper] Error reading campaign info: {e}")
+
+        order_map = {
+            'Google 4 Step': 0,
+            'Google 3 Step': 1,
+            'Google 2 Step': 2,
+            'Google 1 Step': 3,
+            'Social': 4,
+        }
+        results.sort(key=lambda x: order_map.get(x.get('type'), 99))
+        return results
 
 
 class TaskScanner:
@@ -764,9 +840,15 @@ class TaskScanner:
         current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         # Scrape views from dashboard
-        views = await self.view_scraper.scrape_views()
-        google_4step = views.get('google_4step', 0) if views else 0
-        social = views.get('social', 0) if views else 0
+        campaigns = await self.view_scraper.scrape_views()
+        google_4step = '?'
+        social = '?'
+        if campaigns:
+            for item in campaigns:
+                if item.get('type') == 'Google 4 Step':
+                    google_4step = item.get('remaining', '0')
+                elif item.get('type') == 'Social':
+                    social = item.get('remaining', '0')
 
         if self.task_ids:
             # Build message with task IDs and keywords/domains
