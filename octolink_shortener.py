@@ -198,22 +198,22 @@ class Link999Shortener:
 
 
 class KeywordScanner:
-    """Scanner to extract keywords from task pages"""
+    """Scanner to extract keywords and domains from task pages"""
 
-    async def scan_task_keyword(self, task_id: str, verbose: bool = True) -> str:
+    async def scan_task_info(self, task_id: str, verbose: bool = True) -> tuple:
         """
-        Scan task directly from linkhuongdan.online to extract keyword only
+        Scan task directly from linkhuongdan.online to extract keyword and domain
 
         Args:
             task_id: Task ID to scan
             verbose: Print detailed logs
 
         Returns:
-            Keyword string or '' if failed
+            (domain, keyword) tuple or ('', '') if failed
         """
         clean_id = str(task_id).strip('/')
         if not clean_id or clean_id in ('-', '819', 'None'):
-            return ''
+            return ('', '')
 
         url = f"https://linkhuongdan.online/{clean_id}/?qq=complete"
 
@@ -229,18 +229,29 @@ class KeywordScanner:
                 soup = BeautifulSoup(resp.text, 'html.parser')
 
                 # Extract keyword from data-ctc-copy
+                keyword = ''
                 copy_span = soup.find('span', attrs={'data-ctc-copy': True})
                 if copy_span:
-                    return copy_span.get('data-ctc-copy', '').strip()
-                if not copy_span:
+                    keyword = copy_span.get('data-ctc-copy', '').strip()
+                if not keyword:
                     ctc_inline = soup.find('span', id=re.compile(r'^ctc-inline-'))
                     if ctc_inline:
-                        return ctc_inline.text.strip()
+                        keyword = ctc_inline.text.strip()
+
+                # Extract domain from page content
+                domain = ''
+                text_content = soup.get_text()
+                # Look for m.domain pattern
+                m_domain = re.search(r'\b(m\.[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|vip|top|club|site|app|bet|live|online))\b', text_content, re.IGNORECASE)
+                if m_domain:
+                    domain = m_domain.group(1).lower()
+
+                return (domain, keyword)
         except Exception as e:
             if verbose:
                 print(f"[Scanner] Error: {e}")
 
-        return ''
+        return ('', '')
 
 
 class TaskScanner:
@@ -527,17 +538,19 @@ class TaskScanner:
             self.scanning = False
 
     async def _run_keyword_async(self):
-        """Scan keywords for all task IDs async and wait for completion"""
+        """Scan keywords and domains for all task IDs async and wait for completion"""
         task_ids_copy = set(self.task_ids)
         results = []
 
         for task_id in task_ids_copy:
             if task_id not in self.keyword_results:
                 try:
-                    keyword = await self.keyword_scanner.scan_task_keyword(task_id, verbose=False)
+                    domain, keyword = await self.keyword_scanner.scan_task_info(task_id, verbose=False)
+                    self.keyword_results[task_id] = (domain, keyword)
                     if keyword:
-                        self.keyword_results[task_id] = keyword
                         results.append(f"{task_id}: {keyword}")
+                    elif domain:
+                        results.append(f"{task_id}: {domain}")
                 except Exception as e:
                     pass  # Silent error
 
@@ -546,19 +559,24 @@ class TaskScanner:
             print("[Scanner] Results:")
             for result in results:
                 print(f"  {result}")
-        print(f"[Scanner] Completed. Found {len(results)} keywords.")
+        print(f"[Scanner] Completed. Found {len(results)} results.")
 
     async def send_telegram_report(self):
         """Send report to Telegram"""
         current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         if self.task_ids:
-            # Build message with task IDs and keywords
+            # Build message with task IDs and keywords/domains
             message_lines = [f"<u>{len(self.task_ids)} Mã</u>"]
             for task_id in self.task_ids:
                 if task_id in self.keyword_results:
-                    keyword = self.keyword_results[task_id]
-                    line = f"• {task_id}: <code>{keyword or 'None'}</code>"
+                    domain, keyword = self.keyword_results[task_id]
+                    if keyword:
+                        line = f"• {task_id}: <code>{keyword}</code>"
+                    elif domain:
+                        line = f"• {task_id}: {domain}"
+                    else:
+                        line = f"• {task_id}"
                     message_lines.append(line)
                 else:
                     message_lines.append(f"• {task_id}")
