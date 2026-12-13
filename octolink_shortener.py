@@ -537,7 +537,7 @@ class TaskScanner:
                     keyword = await self.keyword_scanner.scan_task_keyword(task_id, verbose=False)
                     if keyword:
                         self.keyword_results[task_id] = keyword
-                        results.append(f"{task_id} - Từ khóa: {keyword}")
+                        results.append(f"{task_id}: {keyword}")
                 except Exception as e:
                     pass  # Silent error
 
@@ -558,7 +558,7 @@ class TaskScanner:
             for task_id in self.task_ids:
                 if task_id in self.keyword_results:
                     keyword = self.keyword_results[task_id]
-                    line = f"• {task_id} - Từ khóa: {keyword or 'None'}"
+                    line = f"• {task_id}: <code>{keyword or 'None'}</code>"
                     message_lines.append(line)
                 else:
                     message_lines.append(f"• {task_id}")
