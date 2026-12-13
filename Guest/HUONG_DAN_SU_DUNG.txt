@@ -1,0 +1,37 @@
+===============================================================================
+       🚀 HƯỚNG DẪN CÀI ĐẶT & SỬ DỤNG TOOL GIẢI LINK TỰ ĐỘNG
+===============================================================================
+
+YÊU CẦU TRƯỚC KHI DÙNG:
+- Máy tính đã cài đặt Python (phiên bản 3.10 trở lên).
+  * Lưu ý quan trọng: Khi cài Python nhớ tích vào ô "[x] Add Python to PATH".
+
+-------------------------------------------------------------------------------
+BƯỚC 1: CÀI ĐẶT MÔI TRƯỜNG & THƯ VIỆN (Chỉ làm 1 lần duy nhất)
+-------------------------------------------------------------------------------
+1. Mở thư mục "Guest1".
+2. Click đúp vào file "CAI_DAT_MOI_TRUONG.bat".
+3. Chờ tiến trình tự động tải và cài đặt các thư viện cần thiết và trình duyệt Chromium.
+4. Khi màn hình hiện thông báo "[HOÀN TẤT] CÀI ĐẶT MÔI TRƯỜNG THÀNH CÔNG!" thì đóng cửa sổ lại.
+
+-------------------------------------------------------------------------------
+BƯỚC 2: KHỞI CHẠY TOOL
+-------------------------------------------------------------------------------
+1. Ra ngoài thư mục chính của tool.
+2. Click đúp vào file "CHAY_TOOL.bat" (hoặc "111(port50004).pyw") để mở giao diện Tool.
+
+-------------------------------------------------------------------------------
+BƯỚC 3: CÀI ĐẶT TÀI KHOẢN VÀ CHẠY
+-------------------------------------------------------------------------------
+1. Trên thanh tiêu đề của tool, bấm vào biểu tượng BÁNH RĂNG (⚙).
+2. Nhập Email và Mật khẩu tài khoản CryptoLink của bạn.
+3. Bấm nút "Lưu Tài Khoản".
+4. (Tùy chọn) Chọn chế độ xoay IP phù hợp bằng nút "Mode: IPv6 ⇄" hoặc "Mode: TMAC ⇄":
+   - Chế độ IPv6 (Mặc định): Đổi địa chỉ IPv6 siêu tốc chỉ trong 1 giây, hoàn toàn không làm ngắt kết nối Wi-Fi/Ethernet.
+   - Chế độ TMAC: Tự động đổi MAC card mạng để modem cấp IP mới (thích hợp cho các máy có card mạng hỗ trợ đổi MAC qua TMAC).
+   Bấm bật nút "AUTO IPv6" (hoặc "AUTO TMAC") màu xanh lá để tự động xoay IP sau mỗi nhiệm vụ hoàn thành.
+5. Bấm nút "▶ START" để tool tự động nhận link, giải mã và nhận thưởng liên tục!
+   (Khi muốn dừng, bấm lại nút "⏹ STOP").
+
+Chúc bạn sử dụng hiệu quả!
+===============================================================================

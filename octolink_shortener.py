@@ -316,7 +316,8 @@ class OctolinkShortener:
         params = {
             "api": self.api_token,
             "url": long_url,
-            "type": campaign_type
+            "type": campaign_type,
+            "alias_domain": "link999.app"
         }
         
         if alias:
@@ -514,9 +515,6 @@ class TaskScanner:
                         # Remove query parameters
                         if '/' in path:
                             path = path.split('/')[0]
-                        # Remove suffixes like -2, -3, etc.
-                        if '-' in path:
-                            path = path.split('-')[0]
                         if path:
                             return path
                     
@@ -610,7 +608,9 @@ class TaskScanner:
                 if isinstance(result, set):
                     self.task_ids.update(result)
             
-            print(f"Found {len(self.task_ids)} unique task IDs")
+            print(f"Found {len(self.task_ids)} unique task IDs:")
+            for task_id in self.task_ids:
+                print(f"  - {task_id}")
             
             return self.task_ids
             

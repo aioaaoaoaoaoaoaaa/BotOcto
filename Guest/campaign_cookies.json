@@ -1,0 +1,32 @@
+[
+  {
+    "name": "csrfToken",
+    "value": "ee49366860525816665228025e2d48e534261f40998c7657b0728a4b639ec018a9636f4f7000e7fe94add2a31bbac7778ecd95189dc761e9bac89e24178366c3",
+    "domain": "link999.app",
+    "path": "/",
+    "expires": -1,
+    "httpOnly": true,
+    "secure": false,
+    "sameSite": "Lax"
+  },
+  {
+    "name": "AppSession",
+    "value": "4shcj3af26p89hlrbqd724flkt",
+    "domain": "link999.app",
+    "path": "/",
+    "expires": -1,
+    "httpOnly": true,
+    "secure": false,
+    "sameSite": "Lax"
+  },
+  {
+    "name": "ab",
+    "value": "2",
+    "domain": "link999.app",
+    "path": "/",
+    "expires": -1,
+    "httpOnly": false,
+    "secure": false,
+    "sameSite": "Lax"
+  }
+]

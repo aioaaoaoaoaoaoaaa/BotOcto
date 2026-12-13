@@ -1,0 +1,6 @@
+2026/12/07-22:02:24.524 40ec Reusing MANIFEST C:\Users\Admin\OneDrive\Desktop\Phu1210\Guest\Guest1\cryptolink_mobile_profile_1\Default\Local Storage\leveldb/MANIFEST-000001
+2026/12/07-22:02:24.525 40ec Recovering log #111
+2026/12/07-22:02:24.525 40ec (ignoring error) C:\Users\Admin\OneDrive\Desktop\Phu1210\Guest\Guest1\cryptolink_mobile_profile_1\Default\Local Storage\leveldb/000111.log: dropping 13955 bytes; Corruption: checksum mismatch
+2026/12/07-22:02:24.525 40ec (ignoring error) C:\Users\Admin\OneDrive\Desktop\Phu1210\Guest\Guest1\cryptolink_mobile_profile_1\Default\Local Storage\leveldb/000111.log: dropping 10 bytes; Corruption: missing start of fragmented record(2)
+2026/12/07-22:02:24.525 40ec (ignoring error) C:\Users\Admin\OneDrive\Desktop\Phu1210\Guest\Guest1\cryptolink_mobile_profile_1\Default\Local Storage\leveldb/000111.log: dropping 9835 bytes; Corruption: checksum mismatch
+2026/12/07-22:02:24.529 40ec Reusing old log C:\Users\Admin\OneDrive\Desktop\Phu1210\Guest\Guest1\cryptolink_mobile_profile_1\Default\Local Storage\leveldb/000111.log 
