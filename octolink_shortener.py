@@ -12,32 +12,20 @@ from datetime import datetime
 from urllib.parse import urlparse
 from playwright.async_api import async_playwright
 from flask import Flask
-from dotenv import load_dotenv
-
-# Load environment variables
-if getattr(sys, 'frozen', False):
-    base_dir = os.path.dirname(sys.executable)
-else:
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-env_path = os.path.join(base_dir, '.env')
-if os.path.exists(env_path):
-    load_dotenv(env_path)
-else:
-    load_dotenv()
 
 # Configuration
-GENERATED_LINKS = int(os.getenv('GENERATED_LINKS', 10))
-CONCURRENT_SCAN_PER_LINK = int(os.getenv('CONCURRENT_SCAN_PER_LINK', 3))
-REFRESH_INTERVAL = int(os.getenv('REFRESH_INTERVAL', 60))
+GENERATED_LINKS = 10
+CONCURRENT_SCAN_PER_LINK = 3
+REFRESH_INTERVAL = 60
 
-# Telegram Configuration from Environment Variables
-BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN', '')
-CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '')
-AUTHORIZED_USER_ID = os.getenv('AUTHORIZED_USER_ID', '')
+# Telegram Configuration
+BOT_TOKEN = '8832029872:AAGb6Sn0x3MqUeqTx4pYhVR0imkJlaetxlo'
+CHAT_ID = '-1004419177767'
+AUTHORIZED_USER_ID = '8581799806'
 
 # Link999 API Configuration
-LINK999_API_TOKEN = os.getenv('LINK999_API_TOKEN', '')
-LINK999_DOMAIN = os.getenv('LINK999_DOMAIN', 'link999.app')  # link999.app or link999.win
+LINK999_API_TOKEN = 'c4aa527702c6a8fe6cb1d1427bfbb10dbebfddc2'
+LINK999_DOMAIN = 'link999.app'  # link999.app or link999.win
 
 # Step Campaign Types
 STEP_CAMPAIGNS = {
