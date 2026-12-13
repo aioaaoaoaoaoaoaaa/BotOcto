@@ -27,6 +27,11 @@ AUTHORIZED_USER_ID = '8581799806'
 LINK999_API_TOKEN = 'c4aa527702c6a8fe6cb1d1427bfbb10dbebfddc2'
 LINK999_DOMAIN = 'link999.app'  # link999.app or link999.win
 
+# Link999 Dashboard Credentials
+LINK999_USERNAME = 'donam962004@gmail.com'
+LINK999_PASSWORD = 'nam523181'
+LINK999_LOGIN_URL = 'https://link999.app/auth/signin'
+
 # Step Campaign Types
 STEP_CAMPAIGNS = {
     "step2": 3,  # Google Search 3 Step
@@ -242,16 +247,75 @@ class KeywordScanner:
         return ('', '')
 
 
+class ViewScraper:
+    """Scrape campaign views from Link999 dashboard"""
+
+    def __init__(self, username, password, login_url):
+        self.username = username
+        self.password = password
+        self.login_url = login_url
+        self.domain = urlparse(login_url).netloc
+        self.dashboard_url = f"https://{self.domain}/member/dashboard"
+
+    async def scrape_views(self):
+        """Scrape campaign views from dashboard"""
+        if not self.username or not self.password:
+            return None
+
+        try:
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(headless=True)
+                context = await browser.new_context(
+                    viewport={'width': 1920, 'height': 1080},
+                    locale='vi-VN'
+                )
+                page = await context.new_page()
+
+                # Login
+                await page.goto(self.login_url, wait_until='domcontentloaded', timeout=60000)
+                await page.fill('input[name="username"]', self.username)
+                await page.fill('input[name="password"]', self.password)
+                await page.click('button[type="submit"]')
+                await page.wait_for_timeout(3000)
+
+                # Go to dashboard
+                await page.goto(self.dashboard_url, wait_until='domcontentloaded', timeout=90000)
+                await page.wait_for_timeout(2000)
+
+                # Scrape campaign info
+                views = await self._read_campaign_info(page)
+
+                await browser.close()
+                return views
+        except Exception as e:
+            print(f"View scrape error: {e}")
+            return None
+
+    async def _read_campaign_info(self, page):
+        """Read campaign view counts from dashboard"""
+        views = {'google_4step': 0, 'social': 0}
+        try:
+            # This is a simplified version - you'll need to adjust selectors based on actual dashboard
+            # For now, return placeholder
+            content = await page.content()
+            # Parse campaign cards for view counts
+            # This will need to be customized based on actual HTML structure
+        except Exception as e:
+            print(f"Error reading campaign info: {e}")
+        return views
+
+
 class TaskScanner:
     def __init__(self, shortener, telegram_sender):
         self.shortener = shortener
         self.telegram_sender = telegram_sender
         self.task_ids = set()
-        self.keyword_results = {}  # task_id -> keyword
+        self.keyword_results = {}  # task_id -> (domain, keyword)
         self.browser = None
         self.playwright = None
         self.semaphore = asyncio.Semaphore(5)  # Limit concurrent browser operations
         self.keyword_scanner = KeywordScanner()
+        self.view_scraper = ViewScraper(LINK999_USERNAME, LINK999_PASSWORD, LINK999_LOGIN_URL)
 
         # Step states
         self.step2_enabled = False
@@ -550,29 +614,37 @@ class TaskScanner:
         print(f"[Scanner] Completed. Found {len(results)} results.")
 
     async def send_telegram_report(self):
-        """Send report to Telegram"""
+        """Send report to Telegram with view counts"""
         current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        # Scrape views from dashboard
+        views = await self.view_scraper.scrape_views()
+        google_4step = views.get('google_4step', 0) if views else 0
+        social = views.get('social', 0) if views else 0
 
         if self.task_ids:
             # Build message with task IDs and keywords/domains
-            message_lines = [f"<u>{len(self.task_ids)} Mã</u>"]
+            message_lines = [
+                f"{google_4step} 4 step - {social} social",
+                f"Có {len(self.task_ids)} mã"
+            ]
             for task_id in self.task_ids:
                 if task_id in self.keyword_results:
                     domain, keyword = self.keyword_results[task_id]
                     if keyword:
-                        line = f"• {task_id}: <code>{keyword}</code>"
+                        line = f"manv: {task_id} - <code>{keyword}</code>"
                     elif domain:
-                        line = f"• {task_id}: <code>{domain}</code>"
+                        line = f"manv: {task_id} - <code>{domain}</code>"
                     else:
-                        line = f"• {task_id}"
+                        line = f"manv: {task_id}"
                     message_lines.append(line)
                 else:
-                    message_lines.append(f"• {task_id}")
+                    message_lines.append(f"manv: {task_id}")
 
             message = "\n".join(message_lines)
         else:
             message = "HẾT MÃ"
-        
+
         if self.telegram_sender.last_message_id:
             try:
                 await self.telegram_sender.delete_message(
