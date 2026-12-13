@@ -871,37 +871,34 @@ class TaskScanner:
         }
         SECTION_ORDER = ['step4', 'social', 'step2', 'step3']
 
-        if self.task_ids:
-            # Build message split by campaign section
-            message_lines = []
-            first_section = True
-            for key in SECTION_ORDER:
-                if not getattr(self, f"{key}_enabled", False):
-                    continue
-                if not first_section:
-                    message_lines.append("")
-                first_section = False
+        # Build message split by campaign section (shows even when 0 mã)
+        message_lines = []
+        first_section = True
+        for key in SECTION_ORDER:
+            if not getattr(self, f"{key}_enabled", False):
+                continue
+            if not first_section:
+                message_lines.append("")
+            first_section = False
 
-                tasks = sorted(self.step_task_ids.get(key, set()))
-                message_lines.append(
-                    f"{SECTION_LABELS[key]}: {view_counts.get(key, '?')} - {len(tasks)} mã"
-                )
-                for task_id in tasks:
-                    if task_id in self.keyword_results:
-                        domain, keyword = self.keyword_results[task_id]
-                        if keyword:
-                            line = f"{task_id}: <code>{keyword}</code>"
-                        elif domain:
-                            line = f"{task_id}: <code>{domain}</code>"
-                        else:
-                            line = f"{task_id}"
+            tasks = sorted(self.step_task_ids.get(key, set()))
+            message_lines.append(
+                f"{SECTION_LABELS[key]}: {view_counts.get(key, '?')} - {len(tasks)} mã"
+            )
+            for task_id in tasks:
+                if task_id in self.keyword_results:
+                    domain, keyword = self.keyword_results[task_id]
+                    if keyword:
+                        line = f"{task_id}: <code>{keyword}</code>"
+                    elif domain:
+                        line = f"{task_id}: <code>{domain}</code>"
                     else:
                         line = f"{task_id}"
-                    message_lines.append(line)
+                else:
+                    line = f"{task_id}"
+                message_lines.append(line)
 
-            message = "\n".join(message_lines) if message_lines else "HẾT MÃ"
-        else:
-            message = "HẾT MÃ"
+        message = "\n".join(message_lines) if message_lines else "HẾT MÃ"
 
         if self.telegram_sender.last_message_id:
             try:
