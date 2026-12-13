@@ -250,12 +250,103 @@ class KeywordScanner:
 class ViewScraper:
     """Scrape campaign views from Link999 dashboard"""
 
+    # Login selectors
+    EMAIL_SELECTORS = [
+        'input[name="username"]',
+        'input#username',
+        'input#signin-username',
+        'input[type="email"]',
+        'input[name="email"]',
+        'input[placeholder*="email"]',
+        'input[placeholder*="Email"]',
+        'input[placeholder*="username"]',
+        'input[placeholder*="Username"]',
+        'input[placeholder*="Tên đăng nhập"]',
+        'input[placeholder*="địa chỉ email"]',
+    ]
+
+    PASSWORD_SELECTORS = [
+        'input[name="password"]',
+        'input#password',
+        'input#signin-password',
+        'input[type="password"]',
+        'input[placeholder*="password"]',
+        'input[placeholder*="Password"]',
+        'input[placeholder*="Mật khẩu"]',
+    ]
+
+    SUBMIT_SELECTORS = [
+        'button#invisibleCaptchaSignin',
+        'button[type="submit"]',
+        'button:has-text("Sign In")',
+        'button:has-text("Đăng nhập")',
+        'button:has-text("Đăng Nhập Ngay")',
+        'button:has-text("Login")',
+        'input[type="submit"]',
+    ]
+
+    LOGIN_KEYWORDS = ['sign in', 'login', 'email', 'password', 'username', 'đăng nhập', 'đăng nhập ngay']
+
     def __init__(self, username, password, login_url):
         self.username = username
         self.password = password
         self.login_url = login_url
         self.domain = urlparse(login_url).netloc
         self.dashboard_url = f"https://{self.domain}/member/dashboard"
+
+    async def _find_first(self, page, selectors):
+        """Find first matching element"""
+        for selector in selectors:
+            try:
+                elem = await page.query_selector(selector)
+                if elem:
+                    return elem
+            except:
+                continue
+        return None
+
+    async def _simulate_typing(self, page, element, text):
+        """Simulate human typing"""
+        for char in text:
+            await element.type(char, delay=random.randint(50, 150))
+            await asyncio.sleep(random.uniform(0.05, 0.15))
+
+    async def auto_login(self, page):
+        """Auto login to dashboard"""
+        try:
+            # Find and fill email
+            email_field = await self._find_first(page, self.EMAIL_SELECTORS)
+            if email_field:
+                await email_field.click()
+                await asyncio.sleep(random.uniform(0.3, 0.6))
+                await self._simulate_typing(page, email_field, self.username)
+                await asyncio.sleep(random.uniform(0.5, 1.0))
+
+            # Find and fill password
+            password_field = await self._find_first(page, self.PASSWORD_SELECTORS)
+            if password_field:
+                await password_field.click()
+                await asyncio.sleep(random.uniform(0.3, 0.6))
+                await self._simulate_typing(page, password_field, self.password)
+                await asyncio.sleep(random.uniform(0.5, 1.0))
+
+            # Click submit
+            submit_button = await self._find_first(page, self.SUBMIT_SELECTORS)
+            if submit_button:
+                await asyncio.sleep(random.uniform(0.2, 0.5))
+                try:
+                    await submit_button.click(timeout=15000)
+                except:
+                    try:
+                        await submit_button.evaluate("el => el.click()")
+                    except:
+                        await submit_button.dispatch_event('click')
+                return True
+
+            return False
+        except Exception as e:
+            print(f"Login error: {e}")
+            return False
 
     async def scrape_views(self):
         """Scrape campaign views from dashboard"""
@@ -264,23 +355,44 @@ class ViewScraper:
 
         try:
             async with async_playwright() as p:
-                browser = await p.chromium.launch(headless=True)
+                browser = await p.chromium.launch(headless=True, args=[
+                    '--disable-blink-features=AutomationControlled',
+                    '--no-sandbox',
+                    '--disable-setuid-sandbox',
+                ])
                 context = await browser.new_context(
                     viewport={'width': 1920, 'height': 1080},
-                    locale='vi-VN'
+                    locale='vi-VN',
+                    timezone_id='Asia/Ho_Chi_Minh'
                 )
                 page = await context.new_page()
 
-                # Login
+                # Anti-bot init script
+                await page.add_init_script("""
+                    Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
+                    Object.defineProperty(navigator, 'plugins', {get: () => [1,2,3,4,5]});
+                    Object.defineProperty(navigator, 'languages', {get: () => ['vi-VN','vi','en-US','en']});
+                    window.chrome = {runtime: {}};
+                """)
+
+                # Go to login page
                 await page.goto(self.login_url, wait_until='domcontentloaded', timeout=60000)
-                await page.fill('input[name="username"]', self.username)
-                await page.fill('input[name="password"]', self.password)
-                await page.click('button[type="submit"]')
-                await page.wait_for_timeout(3000)
+                await asyncio.sleep(random.uniform(3, 7))
+
+                # Check if login needed
+                body_text = await page.inner_text('body')
+                needs_login = any(kw in body_text.lower() for kw in self.LOGIN_KEYWORDS)
+
+                if needs_login:
+                    if await self.auto_login(page):
+                        await asyncio.sleep(random.uniform(4, 8))
+                    else:
+                        await browser.close()
+                        return None
 
                 # Go to dashboard
                 await page.goto(self.dashboard_url, wait_until='domcontentloaded', timeout=90000)
-                await page.wait_for_timeout(2000)
+                await asyncio.sleep(random.uniform(2, 5))
 
                 # Scrape campaign info
                 views = await self._read_campaign_info(page)
@@ -295,11 +407,45 @@ class ViewScraper:
         """Read campaign view counts from dashboard"""
         views = {'google_4step': 0, 'social': 0}
         try:
-            # This is a simplified version - you'll need to adjust selectors based on actual dashboard
-            # For now, return placeholder
-            content = await page.content()
-            # Parse campaign cards for view counts
-            # This will need to be customized based on actual HTML structure
+            success_elements = await page.query_selector_all('strong.text-success')
+            for success_elem in success_elements:
+                try:
+                    remaining_codes = await success_elem.inner_text()
+                    remaining_codes = remaining_codes.strip()
+
+                    # Get campaign type from parent card
+                    campaign_info = await success_elem.evaluate('''
+                        (element) => {
+                            let card = element.parentElement;
+                            while (card && card !== document.body) {
+                                const badge = card.querySelector('.badge');
+                                const valueElement = card.querySelector('strong.text-success');
+                                if (badge && valueElement === element) break;
+                                card = card.parentElement;
+                            }
+                            if (!card || card === document.body) return null;
+
+                            const badge = card.querySelector('.badge');
+                            const rawName = (badge?.innerText || badge?.textContent || '').trim();
+                            const normalized = rawName.toLowerCase().replace(/\\s+/g, ' ');
+                            let campType = null;
+
+                            if (/google\\s*4\\s*step/i.test(normalized)) {
+                                campType = 'Google 4 Step';
+                            } else if (/soci(?:al|cal)/i.test(normalized)) {
+                                campType = 'Social';
+                            }
+
+                            return campType;
+                        }
+                    ''')
+
+                    if campaign_info == 'Google 4 Step':
+                        views['google_4step'] = int(remaining_codes.replace(',', '').replace('.', ''))
+                    elif campaign_info == 'Social':
+                        views['social'] = int(remaining_codes.replace(',', '').replace('.', ''))
+                except Exception as e:
+                    continue
         except Exception as e:
             print(f"Error reading campaign info: {e}")
         return views
