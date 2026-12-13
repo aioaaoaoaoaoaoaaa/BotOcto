@@ -62,6 +62,19 @@ STEP_CAMPAIGNS = {
     "social": 1  # Social
 }
 
+# Campaign display/scan order and labels for Telegram report
+CAMPAIGN_ORDER = ['step4', 'social', 'step2', 'step3']
+CAMPAIGN_LABELS = {
+    'step4': '4 step',
+    'step3': '2 step',
+    'step2': '3 step',
+    'social': 'Social',
+}
+# Links per campaign per cycle (default: GENERATED_LINKS)
+CAMPAIGN_LINKS = {
+    'social': 5,
+}
+
 
 class TelegramSender:
     def __init__(self, bot_token, chat_id):
@@ -758,53 +771,41 @@ class TaskScanner:
         self.scanning = True
         
         try:
-            # Get enabled steps
-            enabled_steps = []
-            if self.step2_enabled:
-                enabled_steps.append("step2")
-            if self.step3_enabled:
-                enabled_steps.append("step3")
-            if self.step4_enabled:
-                enabled_steps.append("step4")
-            if self.social_enabled:
-                enabled_steps.append("social")
-            
-            if not enabled_steps:
-                print("No steps enabled, skipping scan")
-                return set()
-            
-            # Generate exactly GENERATED_LINKS total, distributed among enabled steps
-            all_links = []
-            for i in range(GENERATED_LINKS):
-                # Round-robin through enabled steps
-                step = enabled_steps[i % len(enabled_steps)]
-                short_url = await self.shortener.shorten_url(
-                    long_url=self.shortener.generate_random_url(),
-                    alias=self.shortener.generate_random_alias(),
-                    campaign_type=STEP_CAMPAIGNS[step]
-                )
-                if short_url:
-                    print(f"✓ Link {i+1}/{GENERATED_LINKS} ({step}): {short_url}")
-                    all_links.append((step, short_url))
-                else:
-                    print(f"✗ Failed to create link {i+1}/{GENERATED_LINKS} ({step})")
-            
-            if not all_links:
-                print("No links generated, skipping scan")
-                return set()
-            
-            # Scan all links concurrently (10 pages per link)
-            scan_tasks = []
-            for step, link in all_links:
-                scan_tasks.append(self.scan_link_concurrent(link))
-            
-            results = await asyncio.gather(*scan_tasks, return_exceptions=True)
-            
-            # Collect all task IDs per step
-            for (step, _), result in zip(all_links, results):
-                if isinstance(result, set):
-                    self.task_ids.update(result)
-                    self.step_task_ids.setdefault(step, set()).update(result)
+            # Scan each enabled campaign in batches: generate its links, scan them, then next
+            for step in CAMPAIGN_ORDER:
+                if not getattr(self, f"{step}_enabled", False):
+                    continue
+
+                n_links = CAMPAIGN_LINKS.get(step, GENERATED_LINKS)
+                all_links = []
+                for i in range(n_links):
+                    short_url = await self.shortener.shorten_url(
+                        long_url=self.shortener.generate_random_url(),
+                        alias=self.shortener.generate_random_alias(),
+                        campaign_type=STEP_CAMPAIGNS[step]
+                    )
+                    if short_url:
+                        print(f"✓ Link {i+1}/{n_links} ({step}): {short_url}")
+                        all_links.append(short_url)
+                    else:
+                        print(f"✗ Failed to create link {i+1}/{n_links} ({step})")
+
+                if not all_links:
+                    print(f"No links generated for {step}, skipping")
+                    continue
+
+                # Scan all links of this campaign concurrently (each link scanned CONCURRENT_SCAN_PER_LINK times)
+                scan_tasks = []
+                for link in all_links:
+                    scan_tasks.append(self.scan_link_concurrent(link))
+
+                results = await asyncio.gather(*scan_tasks, return_exceptions=True)
+
+                # Collect task IDs for this campaign
+                for result in results:
+                    if isinstance(result, set):
+                        self.task_ids.update(result)
+                        self.step_task_ids.setdefault(step, set()).update(result)
 
             print(f"Found {len(self.task_ids)} unique task IDs:")
             for task_id in self.task_ids:
@@ -863,18 +864,10 @@ class TaskScanner:
                 if key:
                     view_counts[key] = item.get('remaining', '0')
 
-        SECTION_LABELS = {
-            'step4': '4 step',
-            'step3': '2 step',
-            'step2': '3 step',
-            'social': 'Social',
-        }
-        SECTION_ORDER = ['step4', 'social', 'step2', 'step3']
-
         # Build message split by campaign section (shows even when 0 mã)
         message_lines = []
         first_section = True
-        for key in SECTION_ORDER:
+        for key in CAMPAIGN_ORDER:
             if not getattr(self, f"{key}_enabled", False):
                 continue
             if not first_section:
@@ -883,7 +876,7 @@ class TaskScanner:
 
             tasks = sorted(self.step_task_ids.get(key, set()))
             message_lines.append(
-                f"<u><code>{SECTION_LABELS[key]}</code></u>: {view_counts.get(key, '?')} - {len(tasks)} mã"
+                f"<u><code>{CAMPAIGN_LABELS[key]}</code></u>: {view_counts.get(key, '?')} - {len(tasks)} mã"
             )
             for task_id in tasks:
                 if task_id in self.keyword_results:
