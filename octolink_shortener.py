@@ -5,8 +5,6 @@ import string
 import time
 import os
 import sys
-import hashlib
-import hmac
 from datetime import datetime
 from urllib.parse import urlparse
 from playwright.async_api import async_playwright
@@ -34,9 +32,9 @@ BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN', '')
 CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '')
 AUTHORIZED_USER_ID = os.getenv('AUTHORIZED_USER_ID', '')
 
-# Octolink API Configuration
-OCTOLINK_API_TOKEN = os.getenv('OCTOLINK_API_TOKEN', '')
-OCTOLINK_API_URL = "https://octolink.vip/api"
+# Link999 API Configuration
+LINK999_API_TOKEN = os.getenv('LINK999_API_TOKEN', '')
+LINK999_DOMAIN = os.getenv('LINK999_DOMAIN', 'link999.app')  # link999.app or link999.win
 
 # Step Campaign Types
 STEP_CAMPAIGNS = {
@@ -44,89 +42,6 @@ STEP_CAMPAIGNS = {
     "step3": 4,  # Google Search 2 Step
     "step4": 5   # Google Search 4 Step
 }
-
-
-# Fingerprint utilities
-def md5_hex(text):
-    """Generate MD5 hash of text"""
-    return hashlib.md5(text.encode()).hexdigest()
-
-
-def generate_nonce(length=32):
-    """Generate random nonce string"""
-    chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
-    return ''.join(random.choice(chars) for _ in range(length))
-
-
-def generate_hmac_signature(key, message):
-    """Generate HMAC-SHA256 signature"""
-    return hmac.new(
-        key.encode(),
-        message.encode(),
-        hashlib.sha256
-    ).hexdigest()
-
-
-class FingerprintManager:
-    """Manages fingerprint spoofing for Octolink API"""
-    
-    def __init__(self):
-        self.cookie_jar = {'from_google': 'true'}
-        self.rd = ''
-        self.task_origin = 'https://octolink.vip'
-    
-    def update_cookies(self, response_headers):
-        """Update cookie jar from response headers"""
-        if not response_headers:
-            return
-        
-        if isinstance(response_headers, str):
-            for line in response_headers.split('\n'):
-                if line.lower().startswith('set-cookie:'):
-                    match = line.split(':', 1)[1].strip()
-                    if '=' in match:
-                        name, value = match.split('=', 1)
-                        self.cookie_jar[name.strip()] = value.split(';')[0].strip()
-    
-    def get_cookie_string(self):
-        """Get cookie string for requests"""
-        parts = [f"{k}={v}" for k, v in self.cookie_jar.items()]
-        return '; '.join(parts) + ('; ' if parts else '')
-    
-    def generate_fingerprint_headers(self, rd=None):
-        """Generate advanced fingerprint headers"""
-        if rd:
-            self.rd = rd
-        
-        timestamp = int(time.time())
-        nonce = generate_nonce(32)
-        fp_hash = md5_hex(self.rd) if self.rd else ''
-        
-        # Generate HMAC signature
-        message = f"{self.rd}|{timestamp}|{nonce}"
-        signature = generate_hmac_signature(self.rd, message) if self.rd else ''
-        
-        headers = {
-            'x-hy3n-ce': '3',
-            'x-hy3n-fp': fp_hash,
-            'x-hy3n-nonce': nonce,
-            'x-hy3n-sig': signature,
-            'x-hy3n-time': str(int(time.time() * 1000) % 100000),
-            'x-hy3n-token': self.rd,
-            'x-hy3n-ts': str(timestamp),
-            'Content-Type': 'application/octet-stream',
-            'accept': '*/*',
-            'accept-language': 'vi,fr-FR;q=0.9,fr;q=0.8,en-US;q=0.7,en;q=0.6',
-            'origin': self.task_origin,
-            'referer': self.task_origin + '/',
-            'X-Requested-With': 'XMLHttpRequest'
-        }
-        
-        cookie_str = self.get_cookie_string()
-        if cookie_str:
-            headers['cookie'] = cookie_str
-        
-        return headers
 
 
 class TelegramSender:
@@ -204,182 +119,67 @@ class TelegramSender:
             return await self.send_message(text)
 
 
-class OctolinkShortener:
-    def __init__(self, api_token):
+class Link999Shortener:
+    def __init__(self, api_token, domain='link999.app'):
         self.api_token = api_token
-        self.base_url = OCTOLINK_API_URL
-        self.fingerprint = FingerprintManager()
-    
-    async def fetch_jsconfig(self):
-        """Fetch jsconfig.js to get rd value"""
-        headers = {
-            'accept': '*/*',
-            'referer': 'https://octolink.vip/',
-            'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36',
-            'sec-fetch-dest': 'script',
-            'sec-fetch-mode': 'no-cors',
-            'sec-fetch-site': 'cross-site'
-        }
-        
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get('https://octolink.vip/statics/jsconfig.js', headers=headers, timeout=30) as response:
-                    text = await response.text()
-                    self.fingerprint.update_cookies(str(response.headers))
-                    
-                    # Extract rd value
-                    import re
-                    match = re.search(r'var\s+rd\s*=\s*"([^"]+)"', text)
-                    if match:
-                        self.fingerprint.rd = match.group(1)
-                        print(f"Fetched rd: {self.fingerprint.rd[:16]}...")
-                        return True
-        except Exception as e:
-            print(f"Failed to fetch jsconfig: {e}")
-        
-        return False
-    
-    async def device_bypass(self, alias):
-        """Bypass device check for given alias"""
-        if not alias:
-            return False
-        
-        print(f"Attempting device bypass for: {alias}")
-        
-        headers = {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'origin': 'https://octolink.vip',
-            'referer': f'https://octolink.vip/{alias}',
-            'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Mobile Safari/537.36',
-            'accept': 'application/json, text/javascript, */*; q=0.01',
-            'X-Requested-With': 'XMLHttpRequest'
-        }
-        
-        cookie_str = self.fingerprint.get_cookie_string()
-        if cookie_str:
-            headers['cookie'] = cookie_str
-        
-        data = f'alias={alias}&dv='
-        
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post('https://octolink.vip/check/device', headers=headers, data=data, timeout=30) as response:
-                    self.fingerprint.update_cookies(str(response.headers))
-                    result = await response.json()
-                    
-                    if result.get('ok') or result.get('status') == 'success':
-                        print("Device bypass successful")
-                        return True
-                    else:
-                        print(f"Device bypass failed: {result.get('message', 'Unknown error')}")
-                        return False
-        except Exception as e:
-            print(f"Device bypass error: {e}")
-            return False
-    
-    async def register_fingerprint(self):
-        """Register fingerprint with /fp/raw endpoint"""
-        if not self.fingerprint.rd:
-            await self.fetch_jsconfig()
-        
-        if not self.fingerprint.rd:
-            print("Cannot register fingerprint: no rd value")
-            return False
-        
-        print("Registering fingerprint with /fp/raw...")
-        
-        headers = self.fingerprint.generate_fingerprint_headers()
-        
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post('https://octolink.vip/fp/raw', headers=headers, data=b'', timeout=30) as response:
-                    self.fingerprint.update_cookies(str(response.headers))
-                    print(f"Fingerprint registration status: {response.status}")
-                    return response.status == 200
-        except Exception as e:
-            print(f"Fingerprint registration error: {e}")
-            return False
-    
+        self.domain = domain
+        self.base_url = f"https://{domain}/api"
+
     async def shorten_url(self, long_url, alias=None, campaign_type=0, max_retries=3):
         """
-        Shorten URL using Octolink API with basic headers
-        
+        Shorten URL using Link999 API
+
         Args:
             long_url: URL to shorten
             alias: Custom alias (optional)
             campaign_type: 0-5 (0=no ads, 1=social, 2=google search, 3=google search 3 step, 4=google search 2 step, 5=google search 4 step)
             max_retries: Number of retries on failure
-        
+
         Returns:
             Short link or None if error
         """
         params = {
             "api": self.api_token,
             "url": long_url,
-            "type": campaign_type,
-            "alias_domain": "link999.app"
+            "type": campaign_type
         }
-        
+
         if alias:
             params["alias"] = alias
-        
-        # Use basic headers only
+
         headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.5",
-            "Accept-Encoding": "gzip, deflate",
-            "Connection": "keep-alive"
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
         }
-        
+
         for attempt in range(max_retries):
-            # Add random delay between retries (longer to avoid rate limiting)
             if attempt > 0:
-                delay = random.uniform(3, 6)
+                delay = random.uniform(1, 3)
                 await asyncio.sleep(delay)
-            
+
             try:
+                timeout = aiohttp.ClientTimeout(total=6, connect=3, sock_read=4)
                 async with aiohttp.ClientSession() as session:
-                    async with session.get(self.base_url, params=params, headers=headers, timeout=10) as response:
-                        text = await response.text()
-                        
-                        # Update cookies from response
-                        self.fingerprint.update_cookies(str(response.headers))
-                        
-                        # Check if response is HTML (error page)
-                        if text.strip().startswith('<!DOCTYPE html>') or text.strip().startswith('<html'):
-                            if attempt < max_retries - 1:
-                                print(f"API returned HTML error page - retry {attempt + 1}/{max_retries}...")
-                                await asyncio.sleep(2 ** attempt)
-                                continue
-                            else:
-                                print(f"API returned HTML error page - may be blocked or API has issues")
-                                print(f"Status code: {response.status}")
-                                return None
-                        
-                        # Handle JSON response
-                        try:
-                            result = await response.json()
-                            if result.get("status") == "success":
-                                return result.get("shortenedUrl")
-                            else:
-                                print(f"API error: {result.get('message', 'Unknown error')}")
-                                return None
-                        except:
-                            # Try text response
-                            if text.strip():
-                                return text.strip()
-                            else:
-                                return None
+                    async with session.get(self.base_url, params=params, headers=headers, timeout=timeout) as response:
+                        res_data = await response.json(content_type=None)
+
+                        if res_data.get("status") == "success":
+                            surl = res_data.get("shortenedUrl")
+                            if surl:
+                                if surl.startswith("http://"):
+                                    surl = "https://" + surl[7:]
+                                return surl
+                        else:
+                            print(f"API error: {res_data.get('message', 'Unknown error')}")
+                            return None
             except Exception as e:
                 if attempt < max_retries - 1:
-                    print(f"Connection error - retry {attempt + 1}/{max_retries}...")
+                    print(f"Connection error - retry {attempt + 1}/{max_retries}: {e}")
                     await asyncio.sleep(2 ** attempt)
                     continue
                 else:
                     print(f"Connection error: {e}")
                     return None
-        
+
         return None
     
     def generate_random_url(self):
@@ -892,7 +692,7 @@ Mode : Async"""
 
 async def main():
     # Initialize components
-    shortener = OctolinkShortener(OCTOLINK_API_TOKEN)
+    shortener = Link999Shortener(LINK999_API_TOKEN, LINK999_DOMAIN)
     telegram_sender = TelegramSender(BOT_TOKEN, CHAT_ID)
     scanner = TaskScanner(shortener, telegram_sender)
     command_handler = TelegramCommandHandler(BOT_TOKEN, CHAT_ID, AUTHORIZED_USER_ID, scanner)
