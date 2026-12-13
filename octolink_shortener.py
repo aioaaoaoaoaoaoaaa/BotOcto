@@ -883,7 +883,7 @@ class TaskScanner:
 
             tasks = sorted(self.step_task_ids.get(key, set()))
             message_lines.append(
-                f"{SECTION_LABELS[key]}: {view_counts.get(key, '?')} - {len(tasks)} mã"
+                f"<u><code>{SECTION_LABELS[key]}</code></u>: {view_counts.get(key, '?')} - {len(tasks)} mã"
             )
             for task_id in tasks:
                 if task_id in self.keyword_results:
