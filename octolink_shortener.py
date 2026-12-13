@@ -574,7 +574,7 @@ class TaskScanner:
                     if keyword:
                         line = f"• {task_id}: <code>{keyword}</code>"
                     elif domain:
-                        line = f"• {task_id}: {domain}"
+                        line = f"• {task_id}: <code>{domain}</code>"
                     else:
                         line = f"• {task_id}"
                     message_lines.append(line)
