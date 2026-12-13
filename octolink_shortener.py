@@ -860,14 +860,14 @@ class TaskScanner:
                 if task_id in self.keyword_results:
                     domain, keyword = self.keyword_results[task_id]
                     if keyword:
-                        line = f"manv: {task_id} - <code>{keyword}</code>"
+                        line = f"{task_id} - <code>{keyword}</code>"
                     elif domain:
-                        line = f"manv: {task_id} - <code>{domain}</code>"
+                        line = f"{task_id} - <code>{domain}</code>"
                     else:
-                        line = f"manv: {task_id}"
+                        line = f"{task_id}"
                     message_lines.append(line)
                 else:
-                    message_lines.append(f"manv: {task_id}")
+                    message_lines.append(f"{task_id}")
 
             message = "\n".join(message_lines)
         else:
