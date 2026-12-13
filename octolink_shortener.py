@@ -58,7 +58,8 @@ ANTI_BOT_INIT_SCRIPT = """
 STEP_CAMPAIGNS = {
     "step2": 3,  # Google Search 3 Step
     "step3": 4,  # Google Search 2 Step
-    "step4": 5   # Google Search 4 Step
+    "step4": 5,  # Google Search 4 Step
+    "social": 1  # Social
 }
 
 
@@ -543,6 +544,7 @@ class TaskScanner:
         self.step2_enabled = False
         self.step3_enabled = False
         self.step4_enabled = True
+        self.social_enabled = True
 
         # Scanner state
         self.paused = False
@@ -762,6 +764,8 @@ class TaskScanner:
                 enabled_steps.append("step3")
             if self.step4_enabled:
                 enabled_steps.append("step4")
+            if self.social_enabled:
+                enabled_steps.append("social")
             
             if not enabled_steps:
                 print("No steps enabled, skipping scan")
@@ -1017,6 +1021,8 @@ class TelegramCommandHandler:
 /step3 off - Disable Step 3
 /step4 on - Enable Step 4
 /step4 off - Disable Step 4
+/social on - Enable Social
+/social off - Disable Social
 /all on - Enable all steps
 /all off - Disable all steps
 /pause - Pause scanning
@@ -1034,6 +1040,7 @@ class TelegramCommandHandler:
 Step 2 : {'ON' if self.scanner.step2_enabled else 'OFF'}
 Step 3 : {'ON' if self.scanner.step3_enabled else 'OFF'}
 Step 4 : {'ON' if self.scanner.step4_enabled else 'OFF'}
+Social : {'ON' if self.scanner.social_enabled else 'OFF'}
 
 Refresh Interval : {self.scanner.refresh_interval} seconds
 Next Scan : {next_scan} seconds"""
@@ -1063,16 +1070,26 @@ Next Scan : {next_scan} seconds"""
             self.scanner.step4_enabled = False
             await self.send_message(chat_id, "✓ Step 4 disabled")
         
+        elif text == "/social on":
+            self.scanner.social_enabled = True
+            await self.send_message(chat_id, "✓ Social enabled")
+        
+        elif text == "/social off":
+            self.scanner.social_enabled = False
+            await self.send_message(chat_id, "✓ Social disabled")
+        
         elif text == "/all on":
             self.scanner.step2_enabled = True
             self.scanner.step3_enabled = True
             self.scanner.step4_enabled = True
+            self.scanner.social_enabled = True
             await self.send_message(chat_id, "✓ All steps enabled")
         
         elif text == "/all off":
             self.scanner.step2_enabled = False
             self.scanner.step3_enabled = False
             self.scanner.step4_enabled = False
+            self.scanner.social_enabled = False
             await self.send_message(chat_id, "✓ All steps disabled")
         
         elif text == "/pause":
